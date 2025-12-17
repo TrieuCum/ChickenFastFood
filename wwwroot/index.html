@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FastFood - Đặt Món Nhanh</title>
+    <link rel="stylesheet" href="styles.css?v=2">
+    <!-- Vue 3 CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Axios for HTTP requests -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script>
+        // Debug: Check script loading
+        console.log('HTML loaded, checking Vue...');
+        window.addEventListener('load', function() {
+            console.log('Window loaded, Vue status:', typeof Vue);
+            if (typeof Vue === 'undefined') {
+                console.error('Vue.js is not loaded!');
+                const appDiv = document.getElementById('app');
+                if (appDiv) {
+                    appDiv.innerHTML = '<div style="padding: 20px; text-align: center; color: white; background: rgba(0,0,0,0.8); margin: 50px; border-radius: 10px;"><h1>⚠️ Lỗi: Vue.js không tải được</h1><p>Vui lòng kiểm tra kết nối internet và thử lại.</p><p style="font-size: 0.9em; margin-top: 10px;">Nếu vẫn gặp lỗi, vui lòng kiểm tra Console (F12) để xem chi tiết.</p><p style="font-size: 0.8em; margin-top: 10px; color: #ffcc00;">Mở Developer Tools (F12) và xem tab Console để biết lỗi chi tiết.</p></div>';
+                }
+            } else {
+                console.log('Vue.js loaded successfully!');
+            }
+        });
+    </script>
+</head>
+<body>
+    <div id="app">
+        <!-- Loading placeholder - will be replaced by Vue -->
+        <div v-if="false" style="padding: 20px; text-align: center; color: white;">
+            <p>Đang tải...</p>
+        </div>
+        <!-- Header -->
+        <header class="header">
+            <div class="container">
+                <div class="header-left">
+                    <div class="logo">
+                        <img src="images/logo.png" alt="FastFood - Đặt Món Nhanh" />
+                    </div>
+                    <nav class="nav-menu">
+                        <button class="nav-btn" @click="currentView = 'menu'" :class="{ active: currentView === 'menu' }">
+                            Menu
+                        </button>
+                        <button class="nav-btn" @click="currentView = 'combos'" :class="{ active: currentView === 'combos' }">
+                            Combo
+                        </button>
+                        <button v-if="user" class="nav-btn" @click="currentView = 'orders'" :class="{ active: currentView === 'orders' }">
+                            Đơn Hàng
+                        </button>
+                        <button v-if="user && user.role === 'Admin'" class="nav-btn" @click="currentView = 'admin'" :class="{ active: currentView === 'admin' }">
+                            Quản Lí
+                        </button>
+                    </nav>
+                </div>
+                <div class="header-right">
+                    <div v-if="!user" class="auth-buttons">
+                        <button class="btn btn-outline" @click="showLogin = true">Đăng Nhập</button>
+                        <button class="btn btn-primary" @click="showRegister = true">Đăng Ký</button>
+                    </div>
+                    <div v-else class="header-right-content">
+                        <div class="cart-icon-wrapper" @mouseenter="showCartDropdown = true" @mouseleave="showCartDropdown = false">
+                            <button class="nav-btn cart-icon-btn" @click="currentView = 'cart'" :class="{ active: currentView === 'cart' }">
+                                🛒
+                                <span class="cart-badge" v-if="cartCount > 0">{{ cartCount }}</span>
+                            </button>
+                            <div v-if="showCartDropdown && cart.length > 0" class="cart-dropdown">
+                                <div class="cart-dropdown-header">
+                                    <strong>Giỏ Hàng ({{ cartCount }} món)</strong>
+                                </div>
+                                <div class="cart-dropdown-items">
+                                    <div v-for="item in cart" :key="item.foodId" class="cart-dropdown-item">
+                                        <div class="cart-dropdown-item-image">
+                                            <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" />
+                                            <span v-else>{{ item.isCombo ? '🍱' : getFoodEmoji(getFoodTypeById(item.foodId)) }}</span>
+                                        </div>
+                                        <div class="cart-dropdown-item-info">
+                                            <div class="cart-dropdown-item-name">{{ item.name }}</div>
+                                            <div class="cart-dropdown-item-details">
+                                                {{ item.quantity }} x {{ formatPrice(item.price) }}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="cart-dropdown-footer">
+                                    <div class="cart-dropdown-total">
+                                        <strong>Tổng: {{ formatPrice(cartTotal) }}</strong>
+                                    </div>
+                                    <button class="btn btn-primary btn-block" @click="currentView = 'cart'; showCartDropdown = false">
+                                        Xem Giỏ Hàng
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="user-info-wrapper" @click.stop="showUserDropdown = !showUserDropdown">
+                            <div class="user-info-box">
+                                <div class="user-avatar">
+                                    <img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="user.fullName || user.username" />
+                                    <span v-else class="avatar-placeholder">{{ (user.fullName || user.username).charAt(0).toUpperCase() }}</span>
+                                </div>
+                                <span class="user-name">{{ user.fullName || user.username }}</span>
+                            </div>
+                            <div v-if="showUserDropdown" class="user-dropdown" @click.stop>
+                                <button class="user-dropdown-item" @click="currentView = 'profile'; showUserDropdown = false">
+                                    Tài Khoản
+                                </button>
+                                <button class="user-dropdown-item" @click="handleLogout(); showUserDropdown = false">
+                                    Đăng Xuất
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <div class="container">
+                <!-- Hero Section -->
+                <section v-if="currentView === 'home'" class="hero">
+                    <h2>Chào Mừng Đến FastFood!</h2>
+                    <p>Đặt món ngon, giao hàng nhanh</p>
+                    <button class="btn btn-primary btn-large" @click="currentView = 'menu'">Xem Menu</button>
+                </section>
+
+                <!-- Menu Section -->
+                <section v-if="currentView === 'menu'" class="section">
+                    <div class="section-header">
+                        <h2>Thực Đơn</h2>
+                        <div class="search-box">
+                            <input 
+                                type="text" 
+                                v-model="searchQuery" 
+                                @input="handleSearch"
+                                placeholder="Tìm kiếm món ăn...">
+                            <select v-model="selectedType" @change="filterFoods">
+                                <option value="">Tất cả loại</option>
+                                <option v-for="type in foodTypes" :key="type.id" :value="type.id">
+                                    {{ type.name }}
+                                </option>
+                            </select>
+                            <button class="btn btn-outline" @click="showAdvancedSearch = true">Tìm Kiếm Nâng Cao</button>
+                        </div>
+                    </div>
+                    <div v-if="loading" class="loading">Đang tải...</div>
+                    <div v-else class="food-grid">
+                        <div v-for="food in filteredFoods" :key="food.id" class="food-card">
+                            <div class="food-image">
+                                <img v-if="food.imageUrl" :src="food.imageUrl" :alt="food.name" />
+                                <span v-else>{{ getFoodEmoji(food.foodType?.name) }}</span>
+                            </div>
+                            <div class="food-info">
+                                <div class="food-name">{{ food.name }}</div>
+                                <div class="food-description">{{ food.description || 'Món ăn ngon miệng' }}</div>
+                                <div class="food-footer">
+                                    <div>
+                                        <div class="food-price">{{ formatPrice(food.price) }}</div>
+                                        <span v-if="food.foodType" class="food-type">{{ food.foodType.name }}</span>
+                                    </div>
+                                    <button class="btn btn-primary" @click="addToCart(food)">
+                                        Thêm vào giỏ
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="!loading && filteredFoods.length === 0" class="empty-state">
+                        <p>Không tìm thấy món ăn nào.</p>
+                    </div>
+                </section>
+
+                <!-- Combos Section -->
+                <section v-if="currentView === 'combos'" class="section">
+                    <h2>Combo</h2>
+                    <div v-if="loading" class="loading">Đang tải...</div>
+                    <div v-else class="food-grid">
+                        <div v-for="combo in combos" :key="combo.id" class="food-card">
+                            <div class="food-image">
+                                <img v-if="combo.imageUrl" :src="combo.imageUrl" :alt="combo.name" />
+                                <span v-else>🍱</span>
+                            </div>
+                            <div class="food-info">
+                                <div class="food-name">{{ combo.name }}</div>
+                                <div class="food-description">{{ combo.description || 'Combo ngon miệng' }}</div>
+                                <div class="food-footer">
+                                    <div class="food-price">{{ formatPrice(combo.price) }}</div>
+                                    <button class="btn btn-primary" @click="viewComboDetail(combo)">Xem Chi Tiết</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Cart Section -->
+                <section v-if="currentView === 'cart'" class="section">
+                    <h2>Giỏ Hàng</h2>
+                    <div v-if="cart.length === 0" class="empty-cart">
+                        <p>Giỏ hàng trống</p>
+                    </div>
+                    <div v-else>
+                        <div class="cart-items">
+                            <div v-for="item in cart" :key="item.foodId" class="cart-item">
+                                <div class="cart-item-image">
+                                    <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.name" />
+                                    <span v-else>{{ item.isCombo ? '🍱' : getFoodEmoji(getFoodTypeById(item.foodId)) }}</span>
+                                </div>
+                                <div class="cart-item-info">
+                                    <div class="cart-item-name">{{ item.name }}</div>
+                                    <div class="cart-item-price">{{ formatPrice(item.price) }}</div>
+                                </div>
+                                <div class="cart-item-controls">
+                                    <div class="quantity-controls">
+                                        <button class="quantity-btn" @click="updateQuantity(item.foodId, -1)">-</button>
+                                        <span class="quantity">{{ item.quantity }}</span>
+                                        <button class="quantity-btn" @click="updateQuantity(item.foodId, 1)">+</button>
+                                    </div>
+                                    <button class="remove-btn" @click="removeFromCart(item.foodId)">Xóa</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cart-summary">
+                            <div class="summary-row">
+                                <span>Tổng cộng:</span>
+                                <span class="total-price">{{ formatPrice(cartTotal) }}</span>
+                            </div>
+                            <button class="btn btn-primary btn-large" @click="checkout">Đặt Hàng</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Orders Section -->
+                <section v-if="currentView === 'orders'" class="section">
+                    <h2>Đơn Hàng Của Tôi</h2>
+                    <div v-if="loading" class="loading">Đang tải...</div>
+                    <div v-else-if="myOrders.length === 0" class="empty-state">
+                        <p>Bạn chưa có đơn hàng nào.</p>
+                    </div>
+                    <div v-else class="orders-list">
+                        <div v-for="order in myOrders" :key="order.id" class="order-card">
+                            <div class="order-header">
+                                <div>
+                                    <strong>Đơn hàng #{{ order.id }}</strong>
+                                    <span class="order-status" :class="'status-' + order.status.toLowerCase()">
+                                        {{ getStatusText(order.status) }}
+                                    </span>
+                                    <span v-if="getOrderTimer(order.id)" class="order-timer">
+                                        ⏱️ {{ formatTimer(getOrderTimer(order.id).remaining) }}
+                                    </span>
+                                </div>
+                                <div class="order-date">{{ formatDate(order.createdAt) }}</div>
+                            </div>
+                            <div class="order-body">
+                                <div class="order-total">Tổng tiền: {{ formatPrice(order.total) }}</div>
+                                <button class="btn btn-small" @click="viewOrderDetail(order.id)">Xem Chi Tiết</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Profile Section -->
+                <section v-if="currentView === 'profile'" class="section">
+                    <h2>Thông Tin Tài Khoản</h2>
+                    <form @submit.prevent="updateProfile" class="profile-form">
+                        <div class="form-group">
+                            <label>Avatar:</label>
+                            <div class="avatar-preview" style="margin-bottom: 1rem;">
+                                <div class="user-avatar" style="width: 80px; height: 80px;">
+                                    <img v-if="profileForm.avatarUrl || user?.avatarUrl" :src="profileForm.avatarUrl || user?.avatarUrl" :alt="user?.fullName || user?.username" />
+                                    <span v-else class="avatar-placeholder">{{ (user?.fullName || user?.username || 'U').charAt(0).toUpperCase() }}</span>
+                                </div>
+                            </div>
+                            <input type="url" v-model="profileForm.avatarUrl" placeholder="https://example.com/avatar.jpg">
+                            <small style="color: #666; font-size: 0.85rem;">Nhập URL hình ảnh avatar</small>
+                        </div>
+                        <div class="form-group">
+                            <label>Tên đăng nhập:</label>
+                            <input type="text" :value="user?.username" disabled>
+                        </div>
+                        <div class="form-group">
+                            <label>Họ và tên:</label>
+                            <input type="text" v-model="profileForm.fullName" :placeholder="user?.fullName">
+                        </div>
+                        <div class="form-group">
+                            <label>Email:</label>
+                            <input type="email" v-model="profileForm.email" :placeholder="user?.email">
+                        </div>
+                        <div class="form-group">
+                            <label>Vai trò:</label>
+                            <input type="text" :value="user?.role" disabled>
+                        </div>
+                        <div v-if="error" class="error-message">{{ error }}</div>
+                        <button type="submit" class="btn btn-primary" :disabled="loading">
+                            {{ loading ? 'Đang lưu...' : 'Cập Nhật' }}
+                        </button>
+                    </form>
+                </section>
+
+                <!-- Admin Section -->
+                <section v-if="currentView === 'admin' && user?.role === 'Admin'" class="section">
+                    <div class="admin-tabs">
+                        <button class="tab-btn" :class="{ active: adminTab === 'foods' }" @click="adminTab = 'foods'">Món Ăn</button>
+                        <button class="tab-btn" :class="{ active: adminTab === 'combos' }" @click="adminTab = 'combos'">Combo</button>
+                        <button class="tab-btn" :class="{ active: adminTab === 'users' }" @click="adminTab = 'users'">Người Dùng</button>
+                        <button class="tab-btn" :class="{ active: adminTab === 'orders' }" @click="adminTab = 'orders'">Đơn Hàng</button>
+                    </div>
+
+                    <!-- Admin: Foods -->
+                    <div v-if="adminTab === 'foods'">
+                        <h2>Quản Lí Món Ăn</h2>
+                        <button class="btn btn-primary" @click="showAddFood = true">Thêm Món Mới</button>
+                    
+                    <div class="admin-table">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Tên</th>
+                                    <th>Mô tả</th>
+                                    <th>Giá</th>
+                                    <th>Loại</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="food in foods" :key="food.id">
+                                    <td>{{ food.id }}</td>
+                                    <td>{{ food.name }}</td>
+                                    <td>{{ food.description || '-' }}</td>
+                                    <td>{{ formatPrice(food.price) }}</td>
+                                    <td>{{ food.foodType?.name || '-' }}</td>
+                                    <td>
+                                        <button class="btn btn-small" @click="editFood(food)">Sửa</button>
+                                        <button class="btn btn-small btn-danger" @click="deleteFood(food.id)">Xóa</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    </div>
+
+                    <!-- Admin: Combos -->
+                    <div v-if="adminTab === 'combos'">
+                        <h2>Quản Lí Combo</h2>
+                        <button class="btn btn-primary" @click="showAddCombo = true">Thêm Combo Mới</button>
+                        <div class="admin-table">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Tên</th>
+                                        <th>Mô tả</th>
+                                        <th>Giá</th>
+                                        <th>Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="combo in combos" :key="combo.id">
+                                        <td>{{ combo.id }}</td>
+                                        <td>{{ combo.name }}</td>
+                                        <td>{{ combo.description || '-' }}</td>
+                                        <td>{{ formatPrice(combo.price) }}</td>
+                                        <td>
+                                            <button class="btn btn-small" @click="editCombo(combo)">Sửa</button>
+                                            <button class="btn btn-small btn-danger" @click="deleteCombo(combo.id)">Xóa</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Admin: Users -->
+                    <div v-if="adminTab === 'users'">
+                        <h2>Quản Lí Người Dùng</h2>
+                        <div v-if="loading" class="loading">Đang tải...</div>
+                        <div v-else class="admin-table">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Tên đăng nhập</th>
+                                        <th>Họ tên</th>
+                                        <th>Email</th>
+                                        <th>Vai trò</th>
+                                        <th>Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="u in adminUsers" :key="u.id">
+                                        <td>{{ u.id }}</td>
+                                        <td>{{ u.username }}</td>
+                                        <td>{{ u.fullName || '-' }}</td>
+                                        <td>{{ u.email || '-' }}</td>
+                                        <td>{{ u.role }}</td>
+                                        <td>
+                                            <button class="btn btn-small" @click="editUser(u)">Sửa</button>
+                                            <button v-if="u.username !== user?.username || u.role !== 'Admin'" 
+                                                    class="btn btn-small btn-danger" @click="deleteUser(u.id)">
+                                                Xóa
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Admin: Orders -->
+                    <div v-if="adminTab === 'orders'">
+                        <div class="section-header">
+                            <h2>Quản Lí Đơn Hàng</h2>
+                            <div>
+                                <button class="btn btn-danger" @click="deleteOldOrders">Xóa Đơn Hàng Cũ</button>
+                            </div>
+                        </div>
+                        <div class="filter-box">
+                            <select v-model="orderStatusFilter" @change="loadAdminOrders">
+                                <option value="">Tất cả</option>
+                                <option value="Pending">Chưa giao</option>
+                                <option value="Preparing">Đang chuẩn bị</option>
+                                <option value="Delivering">Đang giao</option>
+                                <option value="Delivered">Đã giao</option>
+                            </select>
+                        </div>
+                        <div class="admin-table">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>User ID</th>
+                                        <th>Tổng tiền</th>
+                                        <th>Trạng thái</th>
+                                        <th>Ngày tạo</th>
+                                        <th>Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="order in adminOrders" :key="order.id">
+                                        <td>{{ order.id }}</td>
+                                        <td>{{ order.userId }}</td>
+                                        <td>{{ formatPrice(order.total) }}</td>
+                                        <td>
+                                            <select @change="updateOrderStatus(order.id, $event.target.value)" :value="order.status">
+                                                <option value="Pending">Chưa giao</option>
+                                                <option value="Delivering">Đang giao</option>
+                                                <option value="Delivered">Đã giao</option>
+                                            </select>
+                                        </td>
+                                        <td>{{ formatDate(order.createdAt) }}</td>
+                                        <td>
+                                            <button class="btn btn-small" @click="viewOrderDetail(order.id)">Xem</button>
+                                            <button class="btn btn-small btn-danger" @click="deleteOrder(order.id)">Xóa</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <!-- Login Modal -->
+        <div v-if="showLogin" class="modal" @click.self="showLogin = false">
+            <div class="modal-content">
+                <span class="close" @click="showLogin = false">&times;</span>
+                <h2>Đăng Nhập</h2>
+                <form @submit.prevent="handleLogin">
+                    <div class="form-group">
+                        <label>Tên đăng nhập:</label>
+                        <input type="text" v-model="loginForm.username" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Mật khẩu:</label>
+                        <input type="password" v-model="loginForm.password" required>
+                    </div>
+                    <div v-if="error" class="error-message">{{ error }}</div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+                        {{ loading ? 'Đang xử lý...' : 'Đăng Nhập' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Register Modal -->
+        <div v-if="showRegister" class="modal" @click.self="showRegister = false">
+            <div class="modal-content">
+                <span class="close" @click="showRegister = false">&times;</span>
+                <h2>Đăng Ký</h2>
+                <form @submit.prevent="handleRegister">
+                    <div class="form-group">
+                        <label>Tên đăng nhập:</label>
+                        <input type="text" v-model="registerForm.username" required>
+                        <span v-if="formErrors.register.username" class="error-text">{{ formErrors.register.username }}</span>
+                    </div>
+                    <div class="form-group">
+                        <label>Họ và tên:</label>
+                        <input type="text" v-model="registerForm.fullName" required>
+                        <span v-if="formErrors.register.fullName" class="error-text">{{ formErrors.register.fullName }}</span>
+                    </div>
+                    <div class="form-group">
+                        <label>Email:</label>
+                        <input type="email" v-model="registerForm.email" required>
+                        <span v-if="formErrors.register.email" class="error-text">{{ formErrors.register.email }}</span>
+                    </div>
+                    <div class="form-group">
+                        <label>Mật khẩu:</label>
+                        <input type="password" v-model="registerForm.password" required>
+                        <span v-if="formErrors.register.password" class="error-text">{{ formErrors.register.password }}</span>
+                    </div>
+                    <div v-if="error" class="error-message">{{ error }}</div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+                        {{ loading ? 'Đang xử lý...' : 'Đăng Ký' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Add/Edit Food Modal (Admin) -->
+        <div v-if="showAddFood || editingFood" class="modal" @click.self="closeFoodModal">
+            <div class="modal-content">
+                <span class="close" @click="closeFoodModal">&times;</span>
+                <h2>{{ editingFood ? 'Sửa Món Ăn' : 'Thêm Món Mới' }}</h2>
+                <form @submit.prevent="saveFood">
+                    <div class="form-group">
+                        <label>Tên món:</label>
+                        <input type="text" v-model="foodForm.name" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Mô tả:</label>
+                        <textarea v-model="foodForm.description" rows="3"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Giá:</label>
+                        <input type="number" v-model.number="foodForm.price" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Loại:</label>
+                        <select v-model.number="foodForm.foodTypeId">
+                            <option value="">Chọn loại</option>
+                            <option v-for="type in foodTypes" :key="type.id" :value="type.id">
+                                {{ type.name }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Hình ảnh (URL):</label>
+                        <input type="url" v-model="foodForm.imageUrl" placeholder="https://example.com/image.jpg">
+                        <small style="color: #666; font-size: 0.85rem;">Nhập URL hình ảnh hoặc để trống</small>
+                    </div>
+                    <div v-if="foodForm.imageUrl" class="form-group">
+                        <label>Xem trước:</label>
+                        <img :src="foodForm.imageUrl" :alt="foodForm.name" style="max-width: 200px; max-height: 200px; border-radius: 5px; margin-top: 0.5rem;" />
+                    </div>
+                    <div v-if="error" class="error-message">{{ error }}</div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+                        {{ loading ? 'Đang lưu...' : 'Lưu' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Advanced Search Modal -->
+        <div v-if="showAdvancedSearch" class="modal" @click.self="showAdvancedSearch = false">
+            <div class="modal-content">
+                <span class="close" @click="showAdvancedSearch = false">&times;</span>
+                <h2>Tìm Kiếm Nâng Cao</h2>
+                <form @submit.prevent="handleAdvancedSearch">
+                    <div class="form-group">
+                        <label>Tên món:</label>
+                        <input type="text" v-model="advancedSearch.name" placeholder="Tên món ăn...">
+                    </div>
+                    <div class="form-group">
+                        <label>Giá từ:</label>
+                        <input type="number" v-model.number="advancedSearch.minPrice" placeholder="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Giá đến:</label>
+                        <input type="number" v-model.number="advancedSearch.maxPrice" placeholder="1000000">
+                    </div>
+                    <div class="form-group">
+                        <label>Loại:</label>
+                        <select v-model.number="advancedSearch.foodTypeId">
+                            <option value="">Tất cả</option>
+                            <option v-for="type in foodTypes" :key="type.id" :value="type.id">{{ type.name }}</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Mô tả:</label>
+                        <input type="text" v-model="advancedSearch.description" placeholder="Từ khóa trong mô tả...">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Tìm Kiếm</button>
+                    <button type="button" class="btn btn-outline btn-block" @click="resetAdvancedSearch">Đặt Lại</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Combo Detail Modal -->
+        <div v-if="selectedCombo" class="modal" @click.self="selectedCombo = null">
+            <div class="modal-content" style="max-width: 500px;">
+                <span class="close" @click="selectedCombo = null">&times;</span>
+                <div v-if="selectedCombo.imageUrl" style="text-align: center; margin-bottom: 1rem;">
+                    <img :src="selectedCombo.imageUrl" :alt="selectedCombo.name" style="max-width: 100%; max-height: 200px; border-radius: 5px;" />
+                </div>
+                <h2>{{ selectedCombo.name }}</h2>
+                <p>{{ selectedCombo.description || 'Combo ngon miệng' }}</p>
+                <div class="combo-price">{{ formatPrice(selectedCombo.price) }}</div>
+                <div v-if="selectedCombo.items && selectedCombo.items.length > 0">
+                    <h3>Bao gồm:</h3>
+                    <ul>
+                        <li v-for="item in selectedCombo.items" :key="item.foodItemId">
+                            {{ item.foodName }} x{{ item.quantity }}
+                        </li>
+                    </ul>
+                </div>
+                <button class="btn btn-primary btn-block" @click="addComboToCart(selectedCombo)">Thêm Vào Giỏ</button>
+            </div>
+        </div>
+
+        <!-- Order Detail Modal -->
+        <div v-if="selectedOrder" class="modal" @click.self="selectedOrder = null">
+            <div class="modal-content">
+                <span class="close" @click="selectedOrder = null">&times;</span>
+                <h2>Chi Tiết Đơn Hàng #{{ selectedOrder.id }}</h2>
+                <div class="order-detail">
+                    <p><strong>Trạng thái:</strong> {{ getStatusText(selectedOrder.status) }}</p>
+                    <p><strong>Ngày đặt:</strong> {{ formatDate(selectedOrder.createdAt) }}</p>
+                    <p><strong>Tổng tiền:</strong> {{ formatPrice(selectedOrder.total) }}</p>
+                    <div v-if="selectedOrder.items && selectedOrder.items.length > 0">
+                        <h3>Món ăn:</h3>
+                        <ul>
+                            <li v-for="item in selectedOrder.items" :key="item.id">
+                                <strong>{{ item.name || `Món #${item.foodItemId}` }}</strong> 
+                                - Số lượng: {{ item.quantity }} 
+                                - Giá: {{ formatPrice(item.unitPrice) }} 
+                                - Tổng: {{ formatPrice(item.unitPrice * item.quantity) }}
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Add/Edit Combo Modal -->
+        <div v-if="showAddCombo || editingCombo" class="modal" @click.self="closeComboModal">
+            <div class="modal-content">
+                <span class="close" @click="closeComboModal">&times;</span>
+                <h2>{{ editingCombo ? 'Sửa Combo' : 'Thêm Combo Mới' }}</h2>
+                <form @submit.prevent="saveCombo">
+                    <div class="form-group">
+                        <label>Tên combo:</label>
+                        <input type="text" v-model="comboForm.name" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Mô tả:</label>
+                        <textarea v-model="comboForm.description" rows="3"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Giá:</label>
+                        <input type="number" v-model.number="comboForm.price" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Hình ảnh (URL):</label>
+                        <input type="url" v-model="comboForm.imageUrl" placeholder="https://example.com/image.jpg">
+                        <small style="color: #666; font-size: 0.85rem;">Nhập URL hình ảnh hoặc để trống</small>
+                    </div>
+                    <div v-if="comboForm.imageUrl" class="form-group">
+                        <label>Xem trước:</label>
+                        <img :src="comboForm.imageUrl" :alt="comboForm.name" style="max-width: 200px; max-height: 200px; border-radius: 5px; margin-top: 0.5rem;" />
+                    </div>
+                    <div v-if="error" class="error-message">{{ error }}</div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+                        {{ loading ? 'Đang lưu...' : 'Lưu' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Edit User Modal -->
+        <div v-if="editingUser" class="modal" @click.self="editingUser = null">
+            <div class="modal-content">
+                <span class="close" @click="editingUser = null">&times;</span>
+                <h2>Sửa Người Dùng</h2>
+                <form @submit.prevent="saveUser">
+                    <div class="form-group">
+                        <label>Tên đăng nhập:</label>
+                        <input type="text" :value="editingUser.username" disabled>
+                    </div>
+                    <div class="form-group">
+                        <label>Họ và tên:</label>
+                        <input type="text" v-model="userForm.fullName">
+                    </div>
+                    <div class="form-group">
+                        <label>Email:</label>
+                        <input type="email" v-model="userForm.email">
+                    </div>
+                    <div v-if="error" class="error-message">{{ error }}</div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
+                        {{ loading ? 'Đang lưu...' : 'Lưu' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div v-if="toast.show" :class="['toast', toast.type]" @click="toast.show = false">
+            {{ toast.message }}
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+        // Debug: Check if Vue loaded
+        if (typeof Vue === 'undefined') {
+            console.error('Vue.js failed to load!');
+            document.getElementById('app').innerHTML = '<div style="padding: 20px; text-align: center; color: white; background: rgba(0,0,0,0.7);"><h1>Lỗi: Vue.js không tải được</h1><p>Vui lòng kiểm tra kết nối internet và thử lại.</p></div>';
+        }
+    </script>
+</body>
+</html>
